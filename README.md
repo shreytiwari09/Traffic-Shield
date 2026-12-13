@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/lockup-dark.svg">
+  <img src="assets/logo/lockup-light.svg" alt="Traffic Shield" height="64">
+</picture>
+
 # 🚦 Traffic Shield: Haryana Traffic Legal Assistant
 
 [![CI](https://github.com/shreytiwari09/Traffic-Shield/actions/workflows/ci.yml/badge.svg)](https://github.com/shreytiwari09/Traffic-Shield/actions/workflows/ci.yml)
@@ -5,7 +10,7 @@
 **A citizen stopped by traffic police asks a question. The app answers from official law only, cites
 Act + Section + Page for every claim, checks its own answer, and refuses instead of guessing.**
 
-![The app answering a question with verified citations](assets/screenshots/app-chat.png)
+![The app answering a helmet question, with the cited section of the Act beside the answer](assets/screenshots/app-chat.png)
 
 ---
 
@@ -17,7 +22,7 @@ Act + Section + Page for every claim, checks its own answer, and refuses instead
 | **Research question** | *Can a retrieval-augmented, guardrailed LLM pipeline answer Haryana traffic-law questions with **verifiable** legal citations, and how much does each part (retrieval, model choice, guardrails, production practices) contribute to accuracy, hallucination, safety and efficiency?* |
 | **Method** | 6 official law PDFs → hybrid (vector + graph) retrieval → LLM with a strict legal prompt → automatic checks. Measured on a fixed set of 30 hand-labelled questions, with each part switched off in turn (ablation). |
 | **Headline results** | RAG lifts statute-correct answers from **4% → 54%** and cuts false legal claims from **47% → 1.7%** · hybrid retrieval finds a correct section for **77%** of questions (vector alone: 68%) · guardrails block **15/15** attacks with **0/13** false alarms · RAG answers are **faster** (1.6 s vs 3.8 s) because they're 5× shorter |
-| **Production practices** | 109 automated tests · AI quality gate in CI · 3-layer guardrails · 18 Prometheus metrics · 12 alerts · Grafana dashboard · per-question tracing (Phoenix) · prompt versioning + canary · cost tracking · feedback loop |
+| **Production practices** | 112 automated tests · AI quality gate in CI · 3-layer guardrails · 18 Prometheus metrics · 12 alerts · Grafana dashboard · per-question tracing (Phoenix) · prompt versioning + canary · cost tracking · feedback loop |
 
 ### Sub-questions and where they're answered
 
@@ -106,6 +111,7 @@ python -m data_pipeline.run_pipeline --only 6 --reuse-embeddings  # rebuild Chro
 flowchart TB
   U["👤 Browser — React app :5173"] -->|/api/*| APP["Application Service :8000<br/>single front door"]
   APP --> ORCH["Orchestration Service :8001<br/>guardrails → retrieve → generate → check"]
+  ORCH --> MEM[("SQLite<br/>one LangGraph thread per chat")]
   ORCH --> RET["Retrieval Service :8002<br/>vector + graph + fusion"]
   ORCH --> LLM["LLM Service :8003<br/>the only service that talks to a model"]
   RET --> LLM
@@ -119,7 +125,7 @@ flowchart TB
 | Service | Owns | Why it's separate |
 |---|---|---|
 | Application | UI + the single API entry point | UI changes never touch request logic |
-| Orchestration | Sequencing one request, live progress stream (SSE), the Eval grid | Retrieval is two-step and needs a coordinator |
+| Orchestration | Sequencing one request, live progress stream (SSE), chat memory, the Eval grid | Retrieval is two-step and needs a coordinator |
 | Retrieval | Glossary, vector search, graph lookup, fusion | Retrieval and generation fail in different ways |
 | LLM | Ollama, Gemini, embeddings | Swapping a model touches zero retrieval code |
 | Data | `dataset.jsonl` + Chroma, read-only | Where data lives ≠ how to search it |
@@ -141,11 +147,15 @@ sequenceDiagram
   O->>L: ③ generate(persona prompt + 8 sections + chat history)
   L-->>O: answer + tokens + cost
   O->>O: ④ Grounding check — is every Section/₹ in the sources?
-  O-->>C: answer + citations + confidence + grounding badge
+  O-->>C: answer + citations + confidence + grounding result
 ```
 
-Real output: *"The fine for not wearing a seatbelt is one thousand rupees (Motor Vehicles Act, 1988 —
-Section 194B, Page 106)"*. Badge: **Grounding 2/2 claims verified** (screenshot at the top).
+Real output (screenshot at the top): *"The fine for not wearing a helmet is one thousand rupees, along
+with disqualification for holding a licence for a period of three months (Motor Vehicles Act, 1988 —
+Section 194D, Page 106)."* The app adds **"Checked against the source: 2 of 2 claims"**.
+
+The RAG pipeline is plain Python (FastAPI, `httpx`, `chromadb`, the Neo4j driver, the Gemini SDK or
+Ollama over HTTP), without LangChain. **LangGraph** is used for one job: chat memory.
 
 ### What makes retrieval better than plain "search and paste"
 
@@ -155,8 +165,8 @@ Section 194B, Page 106)"*. Badge: **Grounding 2/2 claims verified** (screenshot 
 | **Glossary** | "RC" → "registration certificate", "tint" → "safety glass", "helmet" → "protective headgear" | `retrieval_service/glossary.py` |
 | **Hand-verified core sections** | Helmet → Sec 129 + 194D get a small boost | `retrieval_service/core_sections.py` |
 | **Default-penalty fallback** | Any "fine" question also gets Sec 177 (the catch-all fine) | `retrieval_service/routes.py` |
-| **Multi-turn memory** | "and if I refuse?" is searched together with the previous question | `orchestration_service/conversation.py` |
-| **Confidence badge** | high / medium / low, based on how strong the retrieved evidence is | `shared/confidence.py` |
+| **Multi-turn memory** | Each chat is its own LangGraph thread, saved to SQLite, so it survives a restart. "and if I refuse?" is searched together with the previous question | `orchestration_service/conversation.py` |
+| **Confidence label** | high / medium / low, based on how strong the retrieved evidence is | `shared/confidence.py` |
 | **Neo4j + fallback** | If Neo4j is down, retrieval uses an identical JSON graph and reports `fell_back` | `retrieval_service/graph_store.py` |
 | **Runs without Ollama** | No Ollama → questions are embedded locally by the *same* nomic model (cosine 1.0000 vs Ollama's vectors); Gemini answers | `shared/ollama_probe.py`, `shared/local_embedder.py` |
 
@@ -171,21 +181,25 @@ phone during the stop."* Six hard rules, including:
 
 Versions `legal-persona-v3` (stable) and `v4-strict-amounts` (canary) are tracked; see [LLMOps](#4-llmops).
 
-### The 5 tabs
+### The app
 
-| Tab | What it shows |
+| Page | What it shows |
 |---|---|
-| **Chat** | Multi-turn Q&A, live pipeline trace, citations, 👍/👎 |
-| **Rights Library** | Browse the law by topic (Driver Rights, Police Powers, Documents, Signals, Fines) |
-| **Eval** | One question, 7 answers side by side: raw vs RAG, Ollama vs Gemini, graph-only, CodeLlama, StarCoder2 |
-| **RAG Metrics** | The offline evaluation report: KPIs, model comparison, per-question trace inspector |
-| **How It Works** | Clickable architecture diagram explaining why each service exists |
+| **Chat** | A list of saved chats, the answer with the sections it cites, and the text of the law beside it. Live pipeline trace while it works; Yes / No feedback |
+| **Rights library** | Browse the law by topic (Driver Rights, Police Powers, Documents, Signals, Fines) and search within a topic |
+| **Evaluation** | One question, 7 answers side by side: raw vs RAG, Ollama vs Gemini, graph-only, CodeLlama, StarCoder2 |
+| **RAG metrics** | The offline evaluation report: KPIs, model comparison, per-question trace inspector |
+| **How it works** | Clickable architecture diagram explaining why each service exists |
 
-| RAG Metrics tab | Rights Library tab |
+On a phone the pages become a bottom tab bar, and the chat list and law text slide in.
+
+| Start screen | Rights library |
 |---|---|
-| ![RAG Metrics](assets/screenshots/app-rag-metrics.png) | ![Rights Library](assets/screenshots/app-library.png) |
+| ![Start screen with example questions](assets/screenshots/app-start.png) | ![Rights library, Police Powers](assets/screenshots/app-library.png) |
 
-<details><summary>How It Works tab (click to expand)</summary>
+<details><summary>RAG metrics and How it works (click to expand)</summary>
+
+![RAG metrics](assets/screenshots/app-rag-metrics.png)
 
 ![How it works](assets/screenshots/app-architecture.png)
 
@@ -204,7 +218,7 @@ flowchart LR
   G1 -->|PII| RD["Redact PII → placeholder"] --> P
   G1 -->|clean| P["② Persona hard rules<br/>inside the LLM prompt"]
   P --> A["Answer"] --> G3{"③ Grounding check<br/>every Section and ₹ amount"}
-  G3 --> OUT["Answer + 'N/N claims verified' badge"]
+  G3 --> OUT["Answer + 'N of N claims' checked"]
 ```
 
 | Layer | Catches | Example |
@@ -470,7 +484,7 @@ Every push to GitHub runs this automatically ([.github/workflows/ci.yml](.github
 flowchart LR
   P["git push"] --> J1
   subgraph J1["Job 1 — Lint, tests & AI quality gate"]
-    L["ruff lint"] --> T["pytest<br/>109 tests, ~1 s"] --> G["AI quality gate<br/>11 metrics vs baseline"]
+    L["ruff lint"] --> T["pytest<br/>112 tests, ~1 s"] --> G["AI quality gate<br/>11 metrics vs baseline"]
   end
   J1 -->|pass| J2
   subgraph J2["Job 2 — Docker"]
@@ -479,7 +493,7 @@ flowchart LR
   J2 --> OK["✅ green / ❌ red"]
 ```
 
-**Tests** (`tests/`, 109): guardrails (one test per red-team case), retrieval fusion, grounding, metrics
+**Tests** (`tests/`, 112): guardrails (one test per red-team case), retrieval fusion, grounding, metrics
 maths, conversation memory, every service's API, LLMOps, Ollama detection. Ollama, Gemini, Chroma and
 Neo4j are **mocked**, so the tests run anywhere in about a second.
 
@@ -577,7 +591,8 @@ dashboard generated by `monitoring/grafana/generate_dashboard.py`. Grafana loads
 - Regex guardrails can be beaten by rewording. The prompt rules and grounding are the backstop; an LLM safety classifier is the next step.
 - Alerts only show in Prometheus. There's no Alertmanager, so nobody is notified.
 - Follow-up questions are resolved by a heuristic, not an LLM rewrite (that would add ~175 s per follow-up on CPU).
-- Conversation memory is in-process, so it's lost on restart (the browser restores it); multiple replicas would need Redis.
+- Chat memory is one LangGraph thread per chat in a local SQLite file; multiple replicas would need a shared checkpointer (e.g. Postgres).
+- There is no sign-in, so the chat list lives in each browser and isn't shared across devices.
 - Compound questions can favour one of their two topics (query decomposition isn't implemented).
 - No authentication or rate limiting: this is a coursework build.
 - Nightly eval scheduling is a Windows script (use cron on macOS/Linux).
@@ -614,12 +629,14 @@ cd frontend && npm run dev                      # → http://localhost:5173
 docker compose -f docker-compose.monitoring.yml up -d
 ```
 
+Chats are remembered in `chat_memory/conversations.sqlite3` (change it with `CHAT_DB_PATH`, or use `:memory:` to keep nothing).
+
 **Or everything in Docker:** `docker compose up --build` (Ollama, if used, runs on the host).
 
 **Checks and experiments**
 
 ```bash
-pytest                                   # 109 tests
+pytest                                   # 112 tests
 python -m evaluation.quality_gate        # AI quality gate
 python -m evaluation.run_eval            # Run 1: 4-model sweep (needs Ollama for the local models)
 python -m evaluation.analyze             # → metrics_report.json (RAG Metrics tab)
@@ -653,12 +670,13 @@ services/
   llm_service/           Ollama + Gemini clients, token cost (:8003)
   data_service/          dataset + Chroma (:8004)
   shared/                settings, prompts, registry, metrics, tracing, Ollama probe, local embedder
-frontend/                React app (5 tabs)
+frontend/                React app (5 pages)
+chat_memory/             per-chat memory, created at run time (git-ignored)
 evaluation/              questions, ground truth, red-team set, harness, judge, gate, ablation, experiments/
-tests/                   109 pytest tests
+tests/                   112 pytest tests
 monitoring/              Prometheus config, alert rules, Grafana dashboard-as-code
 .github/workflows/       CI
-assets/                  README charts and screenshots
+assets/                  logo, README charts and screenshots
 ```
 
 ---
