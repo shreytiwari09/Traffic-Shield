@@ -1,18 +1,19 @@
 import { useState } from 'react'
 import { runEval } from '../api'
 import LegalEvidenceView from './LegalEvidenceView'
+import renderAnswer from './renderAnswer'
 import { matchSmartSuggestions } from '../suggestions'
 import { addToHistory, getHistory } from '../history'
 
 const CELLS = [
-  { key: 'ollama_only', title: 'Ollama — raw (no persona, no retrieval)', cls: 'raw', badge: 'RAW MODEL' },
-  { key: 'ollama_rag', title: 'Ollama — this app’s pipeline', cls: 'rag', badge: 'PERSONA + RAG' },
-  { key: 'gemini_only', title: 'Gemini — raw (no persona, no retrieval)', cls: 'raw', badge: 'RAW MODEL' },
-  { key: 'gemini_rag', title: 'Gemini — this app’s pipeline', cls: 'rag', badge: 'PERSONA + RAG' },
+  { key: 'ollama_only', title: 'Ollama: raw (no persona, no retrieval)', cls: 'raw', badge: 'Raw model' },
+  { key: 'ollama_rag', title: 'Ollama: this app’s pipeline', cls: 'rag', badge: 'Persona + RAG' },
+  { key: 'gemini_only', title: 'Gemini: raw (no persona, no retrieval)', cls: 'raw', badge: 'Raw model' },
+  { key: 'gemini_rag', title: 'Gemini: this app’s pipeline', cls: 'rag', badge: 'Persona + RAG' },
 ]
 
 const GRAPH_ONLY_CELL = {
-  key: 'ollama_graph_rag', title: 'Ollama — graph RAG only (vector search skipped)', cls: 'rag', badge: 'PERSONA + GRAPH ONLY',
+  key: 'ollama_graph_rag', title: 'Ollama: graph RAG only (vector search skipped)', cls: 'rag', badge: 'Persona + graph only',
 }
 
 // The two extra local models pulled for the Week 4 model-comparison
@@ -21,8 +22,8 @@ const GRAPH_ONLY_CELL = {
 // injected context, codellama has the highest hallucination rate of the
 // four models tested).
 const EXTRA_MODEL_CELLS = [
-  { key: 'codellama_rag', title: 'CodeLlama 7B — this app’s pipeline', cls: 'rag', badge: 'PERSONA + RAG' },
-  { key: 'starcoder2_rag', title: 'StarCoder2 3B — this app’s pipeline', cls: 'rag', badge: 'PERSONA + RAG' },
+  { key: 'codellama_rag', title: 'CodeLlama 7B: this app’s pipeline', cls: 'rag', badge: 'Persona + RAG' },
+  { key: 'starcoder2_rag', title: 'StarCoder2 3B: this app’s pipeline', cls: 'rag', badge: 'Persona + RAG' },
 ]
 
 function Cell({ def, cell }) {
@@ -32,21 +33,21 @@ function Cell({ def, cell }) {
         {def.title}
         <span className="mode-badge">{def.badge}</span>
       </h3>
-      <div className="answer-text" style={{ fontSize: '0.88rem' }}>{cell.answer}</div>
+      <div className="answer-text" style={{ fontSize: '0.88rem' }}>{renderAnswer(cell.answer)}</div>
       {cell.citations?.length > 0 && (
         <div className="citations">
           {cell.citations.map((c, i) => (
             <span className="citation-chip" key={i}>
-              {c.act}{c.section ? ` — Sec ${c.section}` : ''}{c.page ? `, p.${c.page}` : ''}
+              {c.act}{c.section ? `, Sec ${c.section}` : ''}{c.page ? `, p.${c.page}` : ''}
             </span>
           ))}
         </div>
       )}
       <div className="meta-line" style={{ marginTop: '0.6rem', fontSize: '0.75rem', color: 'var(--muted)' }}>
-        {cell.model} · {Math.round(cell.latency_ms)} ms
+        {cell.model}, {Math.round(cell.latency_ms)} ms
         {cell.grounding?.total_claims > 0 && (
           <span className={cell.grounding.unverified_claims === 0 ? 'grounding-ok' : 'grounding-warn'}>
-            {' · '}{cell.grounding.unverified_claims === 0 ? '✓' : '⚠'} grounding {cell.grounding.verified_claims}/{cell.grounding.total_claims}
+            {', '}{cell.grounding.unverified_claims === 0 ? '✓ ' : ''}grounding {cell.grounding.verified_claims}/{cell.grounding.total_claims}
           </span>
         )}
       </div>
@@ -92,7 +93,7 @@ export default function EvalTab() {
     <div>
       <div className="card">
         <p style={{ marginTop: 0, fontSize: '0.82rem', color: 'var(--muted)' }}>
-          Evaluator dashboard — one question, one retrieval pass shown in full below, then four
+          Evaluator dashboard, one question, one retrieval pass shown in full below, then four
           generations: each model with no persona/no retrieval (its raw, unguided behavior) versus
           this app's actual pipeline (persona + hybrid RAG context).
         </p>
@@ -133,15 +134,15 @@ export default function EvalTab() {
       {error && <div className="error-box">{error}</div>}
 
       {busy && <p className="loading" style={{ marginTop: '1rem' }}>
-        Running retrieval once, then 4 generations (2 Ollama + 2 Gemini) — this can take a while on
+        Running retrieval once, then 4 generations (2 Ollama + 2 Gemini): this can take a while on
         local hardware…
       </p>}
 
       {result && (
         <>
           <div className="card" style={{ marginTop: '1.25rem' }}>
-            <h4 style={{ margin: '0 0 0.3rem', fontSize: '0.78rem', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Retrieval — inner workings (shared by all 4 cells below)
+            <h4 style={{ margin: '0 0 0.3rem', fontSize: '0.78rem', color: 'var(--muted)' }}>
+              Retrieval: inner workings (shared by all 4 cells below)
             </h4>
             <div className="stat-row">
               <div className="stat">
@@ -175,7 +176,7 @@ export default function EvalTab() {
               <div className="relationship-list">
                 {result.retrieval.graph_relationships.slice(0, 8).map((r, i) => (
                   <div className="relationship-item" key={i}>
-                    <b>{r.source_name}</b> —{r.relation}→ <b>{r.target_name}</b> ({r.evidence_count} section{r.evidence_count === 1 ? '' : 's'})
+                    <b>{r.source_name}</b>  {r.relation} → <b>{r.target_name}</b> ({r.evidence_count} section{r.evidence_count === 1 ? '' : 's'})
                   </div>
                 ))}
                 {result.retrieval.graph_relationships.length > 8 && (
@@ -196,15 +197,15 @@ export default function EvalTab() {
             ))}
           </div>
 
-          <h4 style={{ margin: '1.25rem 0 0', fontSize: '0.78rem', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-            Isolating the graph path — same question, graph-only retrieval (no vector search at all)
+          <h4 style={{ margin: '1.25rem 0 0', fontSize: '0.78rem', color: 'var(--muted)' }}>
+            Isolating the graph path, same question, graph-only retrieval (no vector search at all)
           </h4>
           <div className="grid-2x2" style={{ gridTemplateColumns: '1fr' }}>
             <Cell def={GRAPH_ONLY_CELL} cell={result.ollama_graph_rag} />
           </div>
 
-          <h4 style={{ margin: '1.25rem 0 0', fontSize: '0.78rem', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-            Other local models on this app's pipeline — Week 4 comparison (not offered on the Ask tab)
+          <h4 style={{ margin: '1.25rem 0 0', fontSize: '0.78rem', color: 'var(--muted)' }}>
+            Other local models on this app's pipeline: Week 4 comparison (not offered on the Ask tab)
           </h4>
           <div className="grid-2x2">
             {EXTRA_MODEL_CELLS.map((def) => (

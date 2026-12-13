@@ -19,15 +19,15 @@ import { useMemo, useState } from 'react'
 // so the diagram doubles as evidence that these are five separate processes.
 // `done` is the event whose arrival proves the stage finished.
 const STAGES = [
-  { key: 'app', icon: '🌐', label: 'Application', port: ':8000', sub: 'Single front door', done: 'start' },
-  { key: 'orch', icon: '🧭', label: 'Orchestration', port: ':8001', sub: 'Sequences the request', done: 'retrieval_start' },
-  { key: 'embed', icon: '🔢', label: 'LLM · embed', port: ':8003', sub: 'nomic-embed-text', done: 'embed_done' },
-  { key: 'vector', icon: '📐', label: 'Data · vector', port: ':8004', sub: 'Chroma cosine search', done: 'vector_search_done' },
-  { key: 'graph', icon: '🕸️', label: 'Retrieval · graph', port: ':8002', sub: 'Entity + relationships', done: 'graph_done' },
-  { key: 'fuse', icon: '⚖️', label: 'Retrieval · fuse', port: ':8002', sub: 'One ranked context', done: 'retrieval_done' },
-  { key: 'gen', icon: '✍️', label: 'LLM · generate', port: ':8003', sub: 'Ollama / Gemini', done: 'grounding_check', start: 'generation_start' },
+  { key: 'app', label: 'Application', port: ':8000', sub: 'Single front door', done: 'start' },
+  { key: 'orch', label: 'Orchestration', port: ':8001', sub: 'Sequences the request', done: 'retrieval_start' },
+  { key: 'embed', label: 'LLM embed', port: ':8003', sub: 'nomic-embed-text', done: 'embed_done' },
+  { key: 'vector', label: 'Data search', port: ':8004', sub: 'Chroma cosine search', done: 'vector_search_done' },
+  { key: 'graph', label: 'Graph lookup', port: ':8002', sub: 'Entity + relationships', done: 'graph_done' },
+  { key: 'fuse', label: 'Fusion', port: ':8002', sub: 'One ranked context', done: 'retrieval_done' },
+  { key: 'gen', label: 'LLM answer', port: ':8003', sub: 'Ollama / Gemini', done: 'grounding_check', start: 'generation_start' },
   // Label kept to one word so every card in the row stays the same height.
-  { key: 'ground', icon: '🛡️', label: 'Grounding', port: ':8001', sub: 'Verify every claim', done: 'grounding_check' },
+  { key: 'ground', label: 'Grounding', port: ':8001', sub: 'Verify every claim', done: 'grounding_check' },
 ]
 
 // Colours match the timing-bar segments so the legend needs no repeating.
@@ -113,7 +113,7 @@ export default function PipelineTrace({ events }) {
         <div>
           <h4>Live retrieval &amp; generation pipeline</h4>
           <p className="pipeline-sub">
-            Real Server-Sent Events from Orchestration Service — one event per actual
+            Real Server-Sent Events from Orchestration Service, one event per actual
             inter-service call, not an animation.
           </p>
         </div>
@@ -139,7 +139,6 @@ export default function PipelineTrace({ events }) {
               </div>
               <div className="flow-body">
                 <div className="flow-label">
-                  <span className="flow-emoji">{stage.icon}</span>
                   {stage.label}
                 </div>
                 <div className="flow-sub">{stage.sub}</div>

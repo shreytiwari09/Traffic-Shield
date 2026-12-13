@@ -1,36 +1,13 @@
 import { useState } from 'react'
-import LegalEvidenceView from './LegalEvidenceView'
+import { citedIn } from './citations'
+import renderAnswer from './renderAnswer'
 import { sendFeedback } from '../api'
 
 const CONFIDENCE_LABEL = {
-  high: 'High confidence — retrieved from official source',
-  medium: 'Medium confidence — partial official-source support',
-  low: 'Low confidence — weak retrieval match',
+  high: 'High confidence',
+  medium: 'Medium confidence',
+  low: 'Low confidence: weak match',
   none: 'No official source found',
-}
-
-// The persona is conversational now (no fixed heading template), but models
-// still reach for **bold** to stress a provision or an amount — render those
-// as real emphasis rather than showing the literal asterisks.
-function renderAnswer(text) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g)
-  return parts.map((part, i) =>
-    part.startsWith('**') && part.endsWith('**')
-      ? <b key={i}>{part.slice(2, -2)}</b>
-      : <span key={i}>{part}</span>
-  )
-}
-
-function groundingBadge(grounding) {
-  if (!grounding || grounding.total_claims === 0) {
-    return <span className="badge">No checkable claims (no section/₹ figures cited)</span>
-  }
-  const clean = grounding.unverified_claims === 0
-  return (
-    <span className={`badge ${clean ? 'confidence-high' : 'confidence-low'}`}>
-      {clean ? '✓' : '⚠'} Grounding: {grounding.verified_claims}/{grounding.total_claims} claims verified
-    </span>
-  )
 }
 
 // LLMOps feedback loop. Shown only for answers that went through the model
@@ -65,14 +42,14 @@ function FeedbackBar({ result }) {
   }
 
   if (state === 'sent') {
-    return <p className="feedback-bar muted">Thanks — feedback recorded{rating === 'down' ? ' and queued for review' : ''}.</p>
+    return <p className="feedback-bar muted">Thanks: feedback recorded{rating === 'down' ? ' and queued for review' : ''}.</p>
   }
 
   return (
     <div className="feedback-bar">
       <span className="muted">Was this answer useful?</span>
-      <button className="ghost" aria-label="Helpful" disabled={state === 'sending'} onClick={() => submit('up')}>👍</button>
-      <button className="ghost" aria-label="Not helpful" disabled={state === 'sending'} onClick={() => setRating('down')}>👎</button>
+      <button className="ghost" disabled={state === 'sending'} onClick={() => submit('up')}>Yes</button>
+      <button className="ghost" disabled={state === 'sending'} onClick={() => setRating('down')}>No</button>
       {rating === 'down' && (
         <>
           <input
@@ -86,68 +63,65 @@ function FeedbackBar({ result }) {
           <button className="ghost" disabled={state === 'sending'} onClick={() => submit('down', comment)}>Send</button>
         </>
       )}
-      {state === 'error' && <span className="feedback-error">Could not send — try again.</span>}
-      {result.prompt_version && <span className="feedback-meta">prompt {result.prompt_version}</span>}
+      {state === 'error' && <span className="feedback-error">Could not send: try again.</span>}
     </div>
   )
 }
 
-export default function ResponseCard({ result }) {
-  const [showEvidence, setShowEvidence] = useState(false)
+export default function ResponseCard({ result, onOpenSource }) {
   const { answer, citations, provider, model, confidence, context, used_context, matched_entities, grounding } = result
+  const cited = citedIn(answer, citations)
+  const unverified = grounding?.unverified_claims > 0
 
   return (
-    <div className="card response-card">
-      <div className="badges">
-        <span className="badge haryana">Haryana Applicable</span>
-        <span className={`badge confidence-${confidence}`}>{CONFIDENCE_LABEL[confidence]}</span>
-        <span className="badge">{provider} · {model}</span>
-        {!used_context && <span className="badge confidence-low">No retrieval used</span>}
-        {groundingBadge(grounding)}
-      </div>
-
-      {grounding?.unverified_claims > 0 && (
-        <div className="error-box" style={{ marginBottom: '0.9rem', marginTop: 0 }}>
+    <div className="response-card">
+      {unverified && (
+        <div className="error-box answer-warning">
           This answer states {grounding.unverified_claims === 1 ? 'a claim' : `${grounding.unverified_claims} claims`} not
-          found in the cited sources —
+          found in the cited sources
           {grounding.unverified_sections.length > 0 && (
-            <> Section{grounding.unverified_sections.length > 1 ? 's' : ''} {grounding.unverified_sections.join(', ')}</>
+            <>: Section{grounding.unverified_sections.length > 1 ? 's' : ''} {grounding.unverified_sections.join(', ')}</>
           )}
-          {grounding.unverified_sections.length > 0 && grounding.unverified_amounts.length > 0 && ' and '}
-          {grounding.unverified_amounts.length > 0 && (
-            <> amount{grounding.unverified_amounts.length > 1 ? 's' : ''} ₹{grounding.unverified_amounts.join(', ₹')}</>
-          )} — double-check these before relying on them.
+          {grounding.unverified_amounts.length > 0 && <>, ₹{grounding.unverified_amounts.join(', ₹')}</>}
+          . Check these before relying on them.
         </div>
       )}
 
       <div className="answer-text">{renderAnswer(answer)}</div>
 
-      {citations.length > 0 && (
+      {cited.length > 0 && (
         <div className="citations">
-          <h4>Legal citation</h4>
-          {citations.map((c, i) => (
-            <span className="citation-chip" key={i} onClick={() => setShowEvidence(true)}>
-              {c.act}{c.section ? ` — Sec ${c.section}` : ''}{c.page ? `, p.${c.page}` : ''}
-            </span>
+          {cited.map((c) => (
+            <button type="button" className="citation-chip" key={c.index} onClick={() => onOpenSource(c.index)}>
+              <b>Section {c.section}</b> {c.act}
+            </button>
           ))}
         </div>
       )}
 
-      {matched_entities?.length > 0 && (
-        <p style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: '0.6rem' }}>
-          Graph-matched concepts: {matched_entities.join(', ')}
-        </p>
-      )}
+      <div className="answer-status">
+        {grounding?.total_claims > 0 && !unverified && (
+          <span className="grounding-ok">Checked against the source: {grounding.verified_claims} of {grounding.total_claims} claims</span>
+        )}
+        {(cited.length > 0 || confidence === 'none') && <span>{CONFIDENCE_LABEL[confidence]}</span>}
+        {!used_context && <span className="grounding-warn">No retrieval used</span>}
+        {cited.length === 0 && context?.length > 0 && (
+          <button type="button" className="ghost" onClick={() => onOpenSource(0)}>
+            See the {context.length} sections that were searched
+          </button>
+        )}
+      </div>
 
-      {context?.length > 0 && (
-        <button className="ghost" style={{ marginTop: '0.8rem' }} onClick={() => setShowEvidence((v) => !v)}>
-          {showEvidence ? 'Hide' : 'Show'} original legal text ({context.length} chunk{context.length === 1 ? '' : 's'})
-        </button>
-      )}
-
-      {showEvidence && <LegalEvidenceView context={context} />}
-
-      {result.request_id && model !== 'guardrail-regex' && <FeedbackBar result={result} />}
+      <div className="answer-foot">
+        {result.request_id && model !== 'guardrail-regex' && <FeedbackBar result={result} />}
+        <details className="answer-details">
+          <summary>Details</summary>
+          <p>Model: {provider}, {model}</p>
+          {result.prompt_version && <p>Prompt: {result.prompt_version}</p>}
+          {matched_entities?.length > 0 && <p>Graph-matched concepts: {matched_entities.join(', ')}</p>}
+          <p>Jurisdiction: Haryana</p>
+        </details>
+      </div>
     </div>
   )
 }

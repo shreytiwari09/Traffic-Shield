@@ -3,7 +3,7 @@ import { useState } from 'react'
 function formatCitation(item) {
   const parts = [item.act]
   if (item.section) parts.push(`Section ${item.section}`)
-  const line = parts.join(' — ')
+  const line = parts.join(', ')
   return item.page ? `${line} (Page ${item.page})` : line
 }
 
@@ -38,7 +38,7 @@ function EvidenceItem({ item }) {
     <div className="evidence-item">
       <div className="meta">
         <span className="act-line">{formatCitation(item)}</span>
-        <span>{item.source_pdf}{item.source ? ` · via ${item.source}` : ''}</span>
+        <span>{item.source_pdf}{item.source ? `, via ${item.source}` : ''}</span>
       </div>
       <div className="original-text">{item.text}</div>
       <div className="actions">
@@ -54,7 +54,7 @@ export default function LegalEvidenceView({ context }) {
 
   return (
     <div className="evidence">
-      <h4>Legal Evidence View — top {context.length} retrieved section(s)</h4>
+      <h4>Legal Evidence View: top {context.length} retrieved section(s)</h4>
       {context.map((item, i) => (
         <EvidenceItem item={item} key={i} />
       ))}

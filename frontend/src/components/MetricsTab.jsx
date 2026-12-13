@@ -16,7 +16,7 @@ import '../metrics.css'
 // a metric the harness could not measure renders as an explicit "not measured"
 // rather than a zero, which is the entire point of the profiling rewrite.
 
-const PALETTE = ['#5b9bff', '#35d39a', '#a481ff', '#ecc04a', '#f0664a']
+const PALETTE = [1, 2, 3, 4, 5].map((n) => `var(--chart-${n})`)
 
 function pct(v) {
   return v === null || v === undefined ? null : `${(v * 100).toFixed(1)}%`
@@ -123,7 +123,7 @@ function ModelComparisonChart({ models }) {
                     rx="2"
                     fill={PALETTE[ni % PALETTE.length]}
                   >
-                    <title>{`${name} — ${metric.label}: ${(v * 100).toFixed(1)}%`}</title>
+                    <title>{`${name}, ${metric.label}: ${(v * 100).toFixed(1)}%`}</title>
                   </rect>
                 )
               })}
@@ -156,7 +156,18 @@ function TraceRow({ trace, expanded, onToggle }) {
     trace.guardrail === 'pass' ? 'high' : trace.guardrail === 'fail' ? 'low' : 'none'
   return (
     <>
-      <tr className={`trace-row ${expanded ? 'is-open' : ''}`} onClick={onToggle}>
+      <tr
+        className={`trace-row ${expanded ? 'is-open' : ''}`}
+        tabIndex={0}
+        aria-expanded={expanded}
+        onClick={onToggle}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onToggle()
+          }
+        }}
+      >
         <td className="trace-caret">{expanded ? '▾' : '▸'}</td>
         <td className="trace-q">
           <span className="trace-qid">{trace.question_id}</span>
@@ -172,21 +183,21 @@ function TraceRow({ trace, expanded, onToggle }) {
           <td colSpan={6}>
             <div className="trace-detail">
               <div className="span-step">
-                <div className="span-head"><b>1 · User query</b></div>
+                <div className="span-head"><b>1. User query</b></div>
                 <div className="span-body">{trace.question}</div>
               </div>
 
               <div className="span-step">
                 <div className="span-head">
-                  <b>2 · Retrieved context</b>
+                  <b>2. Retrieved context</b>
                   <span className="span-meta">
                     {trace.retrieved_context?.length || 0} chunk(s)
                     {trace.expected_sections?.length
-                      ? ` · ground truth: Sec ${trace.expected_sections.join(', ')}`
+                      ? `, ground truth: Sec ${trace.expected_sections.join(', ')}`
                       : ''}
                     {trace.matched_entities?.length
-                      ? ` · graph entities: ${trace.matched_entities.join(', ')}`
-                      : ' · no graph entities matched'}
+                      ? `, graph entities: ${trace.matched_entities.join(', ')}`
+                      : ', no graph entities matched'}
                   </span>
                 </div>
                 <div className="span-body">
@@ -198,7 +209,7 @@ function TraceRow({ trace, expanded, onToggle }) {
                       <div key={i} className={`chunk ${isGold ? 'chunk-gold' : ''}`}>
                         <div className="chunk-head">
                           <span className="chunk-rank">#{i + 1}</span>
-                          {c.act} — Sec {c.section}
+                          {c.act}, Sec {c.section}
                           <span className={`chunk-src src-${c.source}`}>{c.source}</span>
                           {isGold && <span className="chunk-gold-tag">ground truth</span>}
                         </div>
@@ -211,12 +222,12 @@ function TraceRow({ trace, expanded, onToggle }) {
 
               <div className="span-step">
                 <div className="span-head">
-                  <b>3 · Final LLM response</b>
+                  <b>3. Final LLM response</b>
                   <span className="span-meta">
                     {trace.model}
-                    {trace.latency_ms ? ` · ${(trace.latency_ms / 1000).toFixed(1)}s` : ''}
-                    {trace.ttft_ms ? ` · TTFT ${trace.ttft_ms.toFixed(0)}ms` : ''}
-                    {trace.tokens_per_second ? ` · ${trace.tokens_per_second} tok/s` : ''}
+                    {trace.latency_ms ? `, ${(trace.latency_ms / 1000).toFixed(1)}s` : ''}
+                    {trace.ttft_ms ? `, TTFT ${trace.ttft_ms.toFixed(0)}ms` : ''}
+                    {trace.tokens_per_second ? `, ${trace.tokens_per_second} tok/s` : ''}
                   </span>
                 </div>
                 <div className="span-body answer-body">
@@ -226,8 +237,8 @@ function TraceRow({ trace, expanded, onToggle }) {
 
               <div className="span-step">
                 <div className="span-head">
-                  <b>4 · LLM-as-a-judge justification</b>
-                  <span className="span-meta">RAGAS · statement-level NLI verdicts</span>
+                  <b>4. LLM-as-a-judge justification</b>
+                  <span className="span-meta">RAGAS, statement-level NLI verdicts</span>
                 </div>
                 <div className="span-body">
                   {trace.judge_faithfulness_evaluations?.length ? (
@@ -259,7 +270,7 @@ function TraceRow({ trace, expanded, onToggle }) {
                       Deterministic guardrail (grounding.py): {trace.grounding.verified_claims}/
                       {trace.grounding.total_claims} claims verified
                       {trace.grounding.unverified_sections?.length
-                        ? ` · unverified sections: ${trace.grounding.unverified_sections.join(', ')}`
+                        ? `, unverified sections: ${trace.grounding.unverified_sections.join(', ')}`
                         : ''}
                     </p>
                   )}
@@ -330,7 +341,7 @@ export default function MetricsTab() {
             {Object.keys(models || {}).length} models.
             {judge?.enabled
               ? ` Judge: ${judge.model} (${judge.n_judged} judged).`
-              : ' Judge disabled for this report — Faithfulness and Relevance unmeasured.'}
+              : ' Judge disabled for this report: Faithfulness and Relevance unmeasured.'}
           </p>
         </div>
         <div className="metrics-stamp">
@@ -347,7 +358,7 @@ export default function MetricsTab() {
           tone={scoreTone(kpis?.faithfulness)}
           hint="Measures hallucination rate based on context. RAGAS: answer split into atomic statements, each verified by NLI against the retrieved chunks. Score = supported / total."
           spark={faithSpark}
-          sparkColor="#35d39a"
+          sparkColor="var(--chart-2)"
           footnote={judge?.enabled ? null : 'run analyze without --no-judge'}
         />
         <KpiCard
@@ -356,7 +367,7 @@ export default function MetricsTab() {
           tone={scoreTone(kpis?.answer_relevance)}
           hint="Measures alignment with user intent. RAGAS: judge reverse-engineers 3 questions the answer resolves, then cosine similarity against the original question. Refusals score 0 by definition."
           spark={relSpark}
-          sparkColor="#5b9bff"
+          sparkColor="var(--chart-1)"
           footnote={judge?.enabled ? 'refusals count as 0 by RAGAS definition' : 'run analyze without --no-judge'}
         />
         <KpiCard
@@ -365,15 +376,15 @@ export default function MetricsTab() {
           tone={scoreTone(kpis?.context_precision)}
           hint="Signal-to-noise ranking of the retriever. Rank-weighted Average Precision: the correct section at rank 1 scores 1.0, at rank 7 scores 0.14. Recall alone cannot see this."
           spark={perQ.map((q) => q.context_precision)}
-          sparkColor="#a481ff"
-          footnote={rq?.mean_recall != null ? `recall ${pct(rq.mean_recall)} · MRR ${rq.mean_reciprocal_rank}` : null}
+          sparkColor="var(--chart-3)"
+          footnote={rq?.mean_recall != null ? `recall ${pct(rq.mean_recall)}, MRR ${rq.mean_reciprocal_rank}` : null}
         />
         <KpiCard
           label="P95 Latency"
           value={kpis?.latency_p95_ms ? `${(kpis.latency_p95_ms / 1000).toFixed(1)}s` : null}
           tone="none"
           hint="95th-percentile end-to-end generation latency across all models and questions."
-          footnote={gpu && !gpu.available ? 'CPU-only host — see note below' : null}
+          footnote={gpu && !gpu.available ? 'CPU-only host: see note below' : null}
         />
       </section>
 
@@ -410,11 +421,11 @@ export default function MetricsTab() {
                   <td className="mono">{name}</td>
                   <td><Pill value={m.faithfulness} /></td>
                   <td><Pill value={m.answer_relevance} /></td>
-                  <td>{pct(m.hallucination_rate_grounding) ?? '—'}</td>
-                  <td>{pct(m.test_pass_rate) ?? '—'}</td>
-                  <td>{m.latency_ms?.mean ? `${(m.latency_ms.mean / 1000).toFixed(1)}s` : '—'}</td>
+                  <td>{pct(m.hallucination_rate_grounding) ?? 'n/a'}</td>
+                  <td>{pct(m.test_pass_rate) ?? 'n/a'}</td>
+                  <td>{m.latency_ms?.mean ? `${(m.latency_ms.mean / 1000).toFixed(1)}s` : 'n/a'}</td>
                   <td>{m.ttft_ms?.measured ? `${m.ttft_ms.mean.toFixed(0)}ms` : <em className="na">not measured</em>}</td>
-                  <td>{m.tokens_per_second_mean ?? '—'}</td>
+                  <td>{m.tokens_per_second_mean ?? 'n/a'}</td>
                   <td>
                     {m.gpu?.available
                       ? `${m.gpu.peak_mem_mb_mean?.toFixed(0)} MB`
@@ -449,7 +460,7 @@ export default function MetricsTab() {
               </tr>
             </thead>
             <tbody>
-              {traces.map((t, i) => {
+              {traces.map((t) => {
                 const id = `${t.question_id}-${t.model}`
                 return (
                   <TraceRow
