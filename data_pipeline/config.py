@@ -14,7 +14,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 KB_DIR = PROJECT_ROOT / "trafficshield_kb"
 
-DATA_DIR = PROJECT_ROOT / "data"
+DATA_DIR = PROJECT_ROOT / "DATA"
 RAW_PDF_DIR = DATA_DIR / "raw_pdfs"
 PARSED_MD_DIR = DATA_DIR / "parsed_markdown"
 CLEANED_DIR = DATA_DIR / "cleaned_sections"
