@@ -13,3 +13,5 @@ os.environ["CANARY_PERCENT"] = "0"
 # Never ping a real Ollama from tests: "always" skips the probe and treats it
 # as present (Ollama itself is mocked). Detection tests set the mode themselves.
 os.environ["OLLAMA_MODE"] = "always"
+# Tests never touch a developer's real chat history.
+os.environ["CHAT_DB_PATH"] = ":memory:"

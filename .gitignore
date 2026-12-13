@@ -30,5 +30,8 @@ evaluation/_ollama.log
 # per-question detail of scheduled eval runs (eval_history.jsonl IS committed:
 # it is the quality trend over time).
 feedback/
+# The folder is kept (so Docker does not create it as root), its contents are not.
+chat_memory/*
+!chat_memory/.gitkeep
 evaluation/scheduled_runs/
 evaluation/feedback_candidates.json

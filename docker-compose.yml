@@ -192,6 +192,8 @@ services:
       # Citizen 👍/👎 (feedback/feedback.jsonl) must outlive the container —
       # it is the input to evaluation/feedback_to_eval.py.
       - ./feedback:/app/feedback
+      # Per-chat memory (LangGraph SQLite) survives the container too.
+      - ./chat_memory:/app/chat_memory
     depends_on:
       retrieval_service: {condition: service_healthy}
       llm_service: {condition: service_healthy}

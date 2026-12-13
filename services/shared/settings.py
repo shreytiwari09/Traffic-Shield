@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     relationships_path: Path = PROJECT_ROOT / "DATA" / "graph" / "relationships.json"
     chroma_dir: Path = PROJECT_ROOT / "chroma_data"
     chroma_collection: str = "trafficshield_sections"
+    # Per-chat memory (LangGraph SQLite checkpoints). ":memory:" keeps nothing.
+    chat_db_path: str = str(PROJECT_ROOT / "chat_memory" / "conversations.sqlite3")
 
     # --- Ollama --------------------------------------------------------------
     ollama_base_url: str = "http://localhost:11434"

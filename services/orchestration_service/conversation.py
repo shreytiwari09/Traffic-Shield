@@ -23,109 +23,96 @@ the live pipeline view streams over SSE, which is a GET (EventSource cannot
 send a body). A full transcript in a query string hits URL length limits after
 a few turns. The client sends an opaque conversation_id instead.
 
-Why in-memory rather than Neo4j/SQLite: a conversation is per-session UX
-state, not a deliverable — it is expected to be lost on restart, the same way
-Chroma is expected to survive one. Bounded so a long-running process cannot
-grow without limit.
+Storage is LangGraph: each chat is one thread (thread_id = conversation_id) and
+its turns are the thread's state, checkpointed to SQLite. A chat therefore keeps
+its own memory, separate from every other chat, across service restarts, until
+the user deletes it. Only the guardrail-redacted question is ever written.
+LangGraph is used for memory only; the RAG pipeline itself is in routes.py.
 """
 
 import re
-import time
-from collections import OrderedDict
+import sqlite3
+from pathlib import Path
+from typing import TypedDict
 
-# Turns kept per conversation (user+assistant each count as one). Beyond this
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+
+from services.shared.settings import settings
+
+# Turns replayed to the model (user+assistant each count as one). Beyond this
 # the oldest are dropped: on a CPU-only host every extra token is real latency
 # (~25 tok/s prompt ingestion), and a roadside legal question rarely depends
 # on something said ten turns ago.
 MAX_TURNS = 12
 
-# Conversations kept in memory at once, evicted oldest-touched-first.
-MAX_CONVERSATIONS = 200
 
-# Abandoned conversations expire rather than occupying a slot forever.
-TTL_SECONDS = 6 * 60 * 60
-
-_conversations: "OrderedDict[str, dict]" = OrderedDict()
+class ChatState(TypedDict):
+    messages: list[dict]
 
 
-def _purge_expired() -> None:
-    cutoff = time.time() - TTL_SECONDS
-    for cid in [cid for cid, c in _conversations.items() if c["touched_at"] < cutoff]:
-        del _conversations[cid]
+def _build():
+    path = settings.chat_db_path
+    if path != ":memory:":
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    saver = SqliteSaver(sqlite3.connect(path, check_same_thread=False))
+    saver.setup()
+    builder = StateGraph(ChatState)
+    builder.add_node("remember", lambda state: {"messages": state["messages"][-MAX_TURNS:]})
+    builder.add_edge(START, "remember")
+    builder.add_edge("remember", END)
+    return builder.compile(checkpointer=saver), saver
+
+
+_graph, _saver = _build()
+
+
+def _thread(conversation_id: str) -> dict:
+    return {"configurable": {"thread_id": conversation_id}}
 
 
 def get_history(conversation_id: str | None) -> list[dict]:
-    """Prior turns, oldest first. Empty for an unknown/absent id — an expired
-    or unrecognised conversation degrades to a fresh one rather than failing."""
+    """Prior turns of this chat, oldest first. Empty for an unknown/absent id."""
     if not conversation_id:
         return []
-    _purge_expired()
-    entry = _conversations.get(conversation_id)
-    if entry is None:
-        return []
-    _conversations.move_to_end(conversation_id)
-    return list(entry["messages"])
+    return list(_graph.get_state(_thread(conversation_id)).values.get("messages", []))
+
+
+def _write(conversation_id: str, messages: list[dict]) -> None:
+    # One checkpoint per chat: LangGraph would otherwise keep a copy of the
+    # whole history for every step of every turn, and the file only ever grows.
+    _saver.delete_thread(conversation_id)
+    _graph.invoke({"messages": messages}, _thread(conversation_id), durability="exit")
 
 
 def append_turn(conversation_id: str | None, role: str, content: str) -> None:
     if not conversation_id or not content:
         return
-    _purge_expired()
-    entry = _conversations.get(conversation_id)
-    if entry is None:
-        entry = {"messages": [], "touched_at": time.time()}
-        _conversations[conversation_id] = entry
-    entry["messages"].append({"role": role, "content": content})
-    # Trim from the front, keeping the tail — the recent turns are the ones a
-    # follow-up actually refers back to.
-    if len(entry["messages"]) > MAX_TURNS:
-        del entry["messages"][: len(entry["messages"]) - MAX_TURNS]
-    entry["touched_at"] = time.time()
-    _conversations.move_to_end(conversation_id)
-    while len(_conversations) > MAX_CONVERSATIONS:
-        _conversations.popitem(last=False)
+    _write(conversation_id, get_history(conversation_id) + [{"role": role, "content": content}])
 
 
 def reset(conversation_id: str | None) -> None:
     if conversation_id:
-        _conversations.pop(conversation_id, None)
+        _saver.delete_thread(conversation_id)
 
 
 def restore(conversation_id: str, messages: list[dict]) -> int:
-    """Repopulate a conversation from a transcript the client still holds.
+    """Rebuild a chat the browser still lists but this store no longer has
+    (database deleted, or a chat from before memory was persisted).
 
-    Needed because the two sides of a conversation have different lifetimes:
-    the browser keeps its transcript in localStorage across a reload, while
-    this store is in-memory and empties on a service restart (and after the
-    TTL). Without this, a user could reload, see their whole chat still on
-    screen, ask a follow-up — and get an answer generated with no memory of
-    any of it, with nothing on screen indicating that. Rehydrating on load
-    makes what the user sees and what the model sees agree.
-
-    Replaces rather than merges: the client's transcript is authoritative
-    here, and merging risks duplicating turns that survived the TTL.
+    Never overwrites existing memory: the server's copy holds redacted text,
+    the browser's holds what the user actually typed. Returns turns restored.
     """
+    if get_history(conversation_id):
+        return 0
     clean = [
         {"role": m["role"], "content": m["content"]}
         for m in messages
         if m.get("role") in ("user", "assistant") and m.get("content")
     ][-MAX_TURNS:]
-    if not clean:
-        _conversations.pop(conversation_id, None)
-        return 0
-    _conversations[conversation_id] = {"messages": clean, "touched_at": time.time()}
-    _conversations.move_to_end(conversation_id)
-    while len(_conversations) > MAX_CONVERSATIONS:
-        _conversations.popitem(last=False)
+    if clean:
+        _write(conversation_id, clean)
     return len(clean)
-
-
-def stats() -> dict:
-    _purge_expired()
-    return {
-        "active_conversations": len(_conversations),
-        "max_turns_per_conversation": MAX_TURNS,
-    }
 
 
 # ---------------------------------------------------------------------------

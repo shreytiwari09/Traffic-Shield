@@ -28,6 +28,14 @@ fastembed==0.9.0
 # Gemini provider (LLM Service)
 google-genai==1.2.0
 
+# Per-chat conversation memory (orchestration_service/conversation.py): one
+# LangGraph thread per chat, checkpointed to SQLite so it survives a restart.
+langgraph==1.3.3
+langgraph-checkpoint-sqlite==3.2.0
+# Newer langsmith (pulled in by langgraph) needs websockets>=15, which
+# google-genai 1.2.0 rejects.
+langsmith<0.9
+
 # Graph database driver (Retrieval Service's graph backend + scripts/load_neo4j.py).
 # The driver only — the Neo4j SERVER is separate infrastructure, pointed at via
 # NEO4J_URI, the same way Ollama is. See README 'Graph database (Neo4j)'.

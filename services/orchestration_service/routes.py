@@ -260,7 +260,11 @@ async def _ask(req: AskRequest, request_id: str, span) -> AskResponse:
 async def restore_conversation(conversation_id: str, req: RestoreConversationRequest):
     """Rehydrate a conversation this process no longer has (reload, restart,
     TTL expiry) from the transcript the browser still holds."""
-    restored = conversation.restore(conversation_id, [m.model_dump() for m in req.messages])
+    messages = [m.model_dump() for m in req.messages]
+    for message in messages:
+        report = regex_guardrails.inspect_input(message["content"])
+        message["content"] = report.sanitized_question or message["content"]
+    restored = conversation.restore(conversation_id, messages)
     return {"status": "ok", "conversation_id": conversation_id, "restored_turns": restored}
 
 
